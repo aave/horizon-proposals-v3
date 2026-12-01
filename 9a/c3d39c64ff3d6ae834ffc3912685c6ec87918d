@@ -1,0 +1,22 @@
+tests/AaveV3Horizon_SupplyWithPermit.t.sol
+  s_2bc10e7d26489f::t_0f8ceb4b29e0fd 18-19,136-146,205-213,242-318
+  s_2bc10e7d26489f::t_408cfa3115b7a1 42
+  s_2bc10e7d26489f::t_77e7976c1042dd 155-156,193
+  s_2bc10e7d26489f::t_21ceff51333179 319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ac3d39c64ff3d6ae834ffc3912685c6ec87918d",
+  "prompts": {},
+  "sessions": {
+    "s_2bc10e7d26489f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c17fbce8-c529-4890-a816-221a667180e8",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Alexandru Niculae <43644109+avniculae@users.noreply.github.com>"
+    }
+  }
+}
