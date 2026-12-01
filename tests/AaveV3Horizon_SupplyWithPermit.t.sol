@@ -8,6 +8,8 @@ import {IPool} from 'aave-v3-origin/contracts/interfaces/IPool.sol';
 import {IAToken} from 'aave-v3-origin/contracts/interfaces/IAToken.sol';
 import {WadRayMath} from 'aave-v3-origin/contracts/protocol/libraries/math/WadRayMath.sol';
 import {UserConfiguration} from 'aave-v3-origin/contracts/protocol/libraries/configuration/UserConfiguration.sol';
+import {ReserveConfiguration} from 'aave-v3-origin/contracts/protocol/libraries/configuration/ReserveConfiguration.sol';
+import {DataTypes} from 'aave-v3-origin/contracts/protocol/libraries/types/DataTypes.sol';
 import {AaveV3EthereumHorizon, AaveV3EthereumHorizonAssets} from 'aave-address-book-latest/AaveV3EthereumHorizon.sol';
 import {AaveV3EthereumHorizonCustom} from 'src/utils/AaveV3EthereumHorizonCustom.sol';
 import {ProtocolV3HorizonTestBase} from 'tests/utils/ProtocolV3HorizonTestBase.sol';
@@ -21,6 +23,7 @@ import {ProtocolV3HorizonTestBase} from 'tests/utils/ProtocolV3HorizonTestBase.s
  */
 contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
   using WadRayMath for uint256;
+  using ReserveConfiguration for DataTypes.ReserveConfigurationMap;
 
   struct Snapshot {
     uint256 userBalance;
@@ -164,6 +167,7 @@ contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
     }
 
     IAToken aToken = IAToken(pool.getReserveAToken(asset));
+    _assertIsRwa(asset, address(aToken), isRwa);
     Snapshot memory before = _snapshot(asset, aToken);
     uint256 expectedScaledAmount = amount.rayDiv(pool.getReserveNormalizedIncome(asset));
 
@@ -315,6 +319,14 @@ contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
           keccak256(abi.encode(PERMIT_TYPEHASH, user, spender, value, nonce, deadline))
         )
       );
+  }
+
+  /// @dev `isRwa` drives the expected collateral flag and liquidity index, so it must match the reserve.
+  function _assertIsRwa(address asset, address aToken, bool isRwa) internal view {
+    DataTypes.ReserveConfigurationMap memory config = pool.getConfiguration(asset);
+    assertEq(_isRwaAToken(aToken), isRwa, 'rwa aToken');
+    assertEq(config.getLtv() != 0, isRwa, 'ltv');
+    assertEq(config.getBorrowingEnabled(), !isRwa, 'borrowingEnabled');
   }
 
   function _assertDomainSeparator(
