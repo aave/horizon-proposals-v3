@@ -10,13 +10,13 @@ import {WadRayMath} from 'aave-v3-origin/contracts/protocol/libraries/math/WadRa
 import {UserConfiguration} from 'aave-v3-origin/contracts/protocol/libraries/configuration/UserConfiguration.sol';
 import {AaveV3EthereumHorizon, AaveV3EthereumHorizonAssets} from 'aave-address-book-latest/AaveV3EthereumHorizon.sol';
 import {AaveV3EthereumHorizonCustom} from 'src/utils/AaveV3EthereumHorizonCustom.sol';
-import {AaveV3Horizon_mWINHINCListing_20261023} from 'src/AaveV3Horizon_mWINHINCListing_20261023/AaveV3Horizon_mWINHINCListing_20261023.sol';
 import {ProtocolV3HorizonTestBase} from 'tests/utils/ProtocolV3HorizonTestBase.sol';
 
 /**
  * @dev Fork tests for `supplyWithPermit` on every Horizon reserve whose underlying implements EIP-2612.
  *      The EIP-712 domain of each token is hardcoded, since issuers deviate from `name()` and the
- *      default version. VBILL, ACRED, mGLOBAL and mWIN have no `permit`.
+ *      default version. VBILL, ACRED, mGLOBAL and mWIN have no `permit`, and every listed reserve
+ *      is checked against that split.
  *      command: FOUNDRY_PROFILE=test forge test --match-contract AaveV3Horizon_SupplyWithPermit_Test -vv
  */
 contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
@@ -39,8 +39,7 @@ contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
   uint256 internal userPk;
 
   function setUp() public {
-    vm.createSelectFork(vm.rpcUrl('mainnet'), 26254000);
-    _executeHorizonPayload(address(new AaveV3Horizon_mWINHINCListing_20261023()));
+    vm.createSelectFork(vm.rpcUrl('mainnet'), 26460000);
 
     pool = _pool();
     (user, userPk) = makeAddrAndKey('permitSigner');
@@ -134,6 +133,17 @@ contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
     });
   }
 
+  function test_permitSupport_allReserves() public {
+    address[] memory reserves = pool.getReservesList();
+    for (uint256 i; i < reserves.length; i++) {
+      assertEq(
+        _supportsPermit(reserves[i]),
+        _expectsPermit(reserves[i]),
+        IERC20Detailed(reserves[i]).symbol()
+      );
+    }
+  }
+
   function _testSupplyWithPermit(
     address asset,
     string memory name,
@@ -142,8 +152,8 @@ contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
   ) internal {
     bytes32 domainSeparator = _assertDomainSeparator(asset, name, version);
 
-    // removes the supply cap so a full reserve can't revert the supply before the permit is used
-    vm.prank(AaveV3EthereumHorizonCustom.HORIZON_EXECUTOR);
+    // removes the supply cap so a reserve over its cap can't revert the supply and mask the permit result
+    vm.prank(AaveV3EthereumHorizon.POOL_ADDRESSES_PROVIDER.getACLAdmin());
     AaveV3EthereumHorizon.POOL_CONFIGURATOR.setSupplyCap(asset, 0);
 
     uint256 amount = 100 * 10 ** IERC20Detailed(asset).decimals();
@@ -180,7 +190,7 @@ contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
     );
     // RWA reserves have borrowing disabled, so their liquidity index stays at 1 ray
     if (isRwa) {
-      assertEq(aToken.scaledBalanceOf(user), amount);
+      assertEq(pool.getReserveNormalizedIncome(asset), WadRayMath.RAY);
     }
   }
 
@@ -192,14 +202,16 @@ contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
     bool isRwa
   ) internal {
     uint256 deadline = vm.getBlockTimestamp() + 1 days;
-    bytes32 digest = keccak256(
-      abi.encodePacked(
-        '\x19\x01',
-        domainSeparator,
-        keccak256(abi.encode(PERMIT_TYPEHASH, user, address(pool), amount, nonce, deadline))
-      )
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(
+      userPk,
+      _permitDigest({
+        domainSeparator: domainSeparator,
+        spender: address(pool),
+        value: amount,
+        nonce: nonce,
+        deadline: deadline
+      })
     );
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(userPk, digest);
 
     if (isRwa) {
       vm.expectEmit(address(pool));
@@ -225,6 +237,84 @@ contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
       permitR: r,
       permitS: s
     });
+  }
+
+  /// @dev Reverts for a reserve in neither list, so a new listing has to be classified.
+  function _expectsPermit(address asset) internal pure returns (bool) {
+    if (
+      asset == AaveV3EthereumHorizonAssets.USTB_UNDERLYING ||
+      asset == AaveV3EthereumHorizonAssets.USCC_UNDERLYING ||
+      asset == AaveV3EthereumHorizonAssets.USYC_UNDERLYING ||
+      asset == AaveV3EthereumHorizonAssets.JTRSY_UNDERLYING ||
+      asset == AaveV3EthereumHorizonAssets.JAAA_UNDERLYING ||
+      asset == AaveV3EthereumHorizonCustom.HINC_UNDERLYING ||
+      asset == AaveV3EthereumHorizonAssets.USDC_UNDERLYING ||
+      asset == AaveV3EthereumHorizonAssets.GHO_UNDERLYING ||
+      asset == AaveV3EthereumHorizonAssets.RLUSD_UNDERLYING
+    ) return true;
+    if (
+      asset == AaveV3EthereumHorizonAssets.VBILL_UNDERLYING ||
+      asset == AaveV3EthereumHorizonCustom.ACRED_UNDERLYING ||
+      asset == AaveV3EthereumHorizonCustom.MGLOBAL_UNDERLYING ||
+      asset == AaveV3EthereumHorizonCustom.MWIN_UNDERLYING
+    ) return false;
+    revert('unclassified reserve');
+  }
+
+  /// @dev Signs a permit against the token's own domain separator and checks the allowance it sets.
+  function _supportsPermit(address asset) internal returns (bool) {
+    (bool hasDomain, bytes memory domain) = asset.staticcall(
+      abi.encodeCall(IERC20Permit.DOMAIN_SEPARATOR, ())
+    );
+    (bool hasNonces, bytes memory nonce) = asset.staticcall(
+      abi.encodeCall(IERC20Permit.nonces, (user))
+    );
+    if (!hasDomain || domain.length != 32 || !hasNonces || nonce.length != 32) return false;
+
+    address spender = makeAddr('permitSpender');
+    uint256 value = 1;
+    uint256 deadline = vm.getBlockTimestamp() + 1 days;
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(
+      userPk,
+      _permitDigest({
+        domainSeparator: abi.decode(domain, (bytes32)),
+        spender: spender,
+        value: value,
+        nonce: abi.decode(nonce, (uint256)),
+        deadline: deadline
+      })
+    );
+    try
+      IERC20Permit(asset).permit({
+        owner: user,
+        spender: spender,
+        value: value,
+        deadline: deadline,
+        v: v,
+        r: r,
+        s: s
+      })
+    {} catch {
+      return false;
+    }
+    return IERC20(asset).allowance(user, spender) == value;
+  }
+
+  function _permitDigest(
+    bytes32 domainSeparator,
+    address spender,
+    uint256 value,
+    uint256 nonce,
+    uint256 deadline
+  ) internal view returns (bytes32) {
+    return
+      keccak256(
+        abi.encodePacked(
+          '\x19\x01',
+          domainSeparator,
+          keccak256(abi.encode(PERMIT_TYPEHASH, user, spender, value, nonce, deadline))
+        )
+      );
   }
 
   function _assertDomainSeparator(
