@@ -255,13 +255,17 @@ contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
       asset == AaveV3EthereumHorizonAssets.USDC_UNDERLYING ||
       asset == AaveV3EthereumHorizonAssets.GHO_UNDERLYING ||
       asset == AaveV3EthereumHorizonAssets.RLUSD_UNDERLYING
-    ) return true;
+    ) {
+      return true;
+    }
     if (
       asset == AaveV3EthereumHorizonAssets.VBILL_UNDERLYING ||
-      asset == AaveV3EthereumHorizonCustom.ACRED_UNDERLYING ||
-      asset == AaveV3EthereumHorizonCustom.MGLOBAL_UNDERLYING ||
+      asset == AaveV3EthereumHorizonAssets.ACRED_UNDERLYING ||
+      asset == AaveV3EthereumHorizonAssets.mGLOBAL_UNDERLYING ||
       asset == AaveV3EthereumHorizonCustom.MWIN_UNDERLYING
-    ) return false;
+    ) {
+      return false;
+    }
     revert('unclassified reserve');
   }
 
@@ -273,7 +277,9 @@ contract AaveV3Horizon_SupplyWithPermit_Test is ProtocolV3HorizonTestBase {
     (bool hasNonces, bytes memory nonce) = asset.staticcall(
       abi.encodeCall(IERC20Permit.nonces, (user))
     );
-    if (!hasDomain || domain.length != 32 || !hasNonces || nonce.length != 32) return false;
+    if (!hasDomain || domain.length != 32 || !hasNonces || nonce.length != 32) {
+      return false;
+    }
 
     address spender = makeAddr('permitSpender');
     uint256 value = 1;
